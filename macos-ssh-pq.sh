@@ -115,13 +115,28 @@ kex() {
 hybrids() {
     local supported name selected=''
     supported=$("$ssh_bin" -Q kex) || return 1
-    for name in mlkem768x25519-sha256 sntrup761x25519-sha512 sntrup761x25519-sha512@openssh.com; do
+    # Prefer the wire name understood by older SNTRUP servers. Use the other
+    # spelling here only when the client or its policy omits that name.
+    for name in mlkem768x25519-sha256 sntrup761x25519-sha512@openssh.com sntrup761x25519-sha512; do
         case ",$1," in *",$name,"*) ;; *) continue ;; esac
-        if grep -Fxq "$name" <<< "$supported"; then selected=${selected:+$selected,}$name; fi
+        grep -Fxq "$name" <<< "$supported" || continue
+        selected=${selected:+$selected,}$name
+        case "$name" in sntrup*) break ;; esac
     done
     printf '%s' "$selected"
 }
 is_preferred() { [[ -n "$2" && ",$1," == ",$2,"* ]]; }
+already_configured() {
+    is_preferred "$current" "$preferred" || return 1
+    [[ -f "$config" ]] || return 0
+    # An older managed block may yield the same first choices while also
+    # pinning a classical algorithm. Re-apply should migrate that block.
+    awk -v begin="$begin" -v end="$end" -v want="^$preferred" '
+        $0 == begin { managed=1 }
+        $0 == end { managed=0 }
+        managed && $1 == "KexAlgorithms" && $2 != want { exit 1 }
+    ' "$config"
+}
 show() { printf 'First choice for %s: %s\n' "$probe" "${1%%,*}"; }
 ready() { printf '%s\n' 'The enabled hybrid algorithms are already first.'; }
 
@@ -158,7 +173,7 @@ configure_client() {
         current=$(kex) || die 'Cannot evaluate the current OpenSSH config.'
         preferred=$(hybrids "$current") || die 'Cannot query OpenSSH key-exchange support.'
         show "$current"
-        if is_preferred "$current" "$preferred"; then ready; exit 0; fi
+        if already_configured; then ready; exit 0; fi
         if [[ -z "$preferred" ]]; then
             echo 'Current SSH client and policy have no enabled supported X25519 hybrid.' >&2
             exit 1
@@ -232,13 +247,9 @@ configure_client() {
     if [[ "$mode" != --undo ]]; then
         current=$(kex) || die 'Cannot evaluate the current OpenSSH config.'
         preferred=$(hybrids "$current") || die 'Cannot query supported KEX.'
-        if is_preferred "$current" "$preferred"; then ready; exit 0; fi
+        if already_configured; then ready; exit 0; fi
         [[ -n "$preferred" ]] || die 'No eligible hybrid remains.'
-        prefix=$preferred
-        if [[ ${current%%,*} == ecdh-sha2-nistp256 ]]; then
-            prefix=$prefix,ecdh-sha2-nistp256
-        fi
-        printf '\n%s\nHost *\n    KexAlgorithms ^%s\n%s\n' "$begin" "$prefix" "$end" >> "$candidate"
+        printf '\n%s\nHost *\n    KexAlgorithms ^%s\n%s\n' "$begin" "$preferred" "$end" >> "$candidate"
     fi
     chmod 600 "$candidate"
 

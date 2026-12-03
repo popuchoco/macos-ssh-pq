@@ -13,7 +13,15 @@ cd macos-ssh-pq
 ./macos-ssh-pq.sh --apply
 ```
 
-If the enabled hybrids are already first, the script exits without editing the file. Otherwise it backs up any existing config, appends a marked `Host *` block after your existing rules, and checks the installed preference with Apple's `ssh -G`. The new preference applies to future connections. The script stops if it detects a custom system key-exchange policy that the edit could override.
+If the requested order is already effective and the managed block is current or absent, the script exits without editing the file. When an edit is needed, it backs up any existing config, writes a marked `Host *` block after your existing rules, and checks the installed preference with Apple's `ssh -G`. The new preference applies to future connections. The script stops if it detects a custom system key-exchange policy that the edit could override.
+
+When both algorithms are available and enabled, the managed block uses this line.
+
+```sshconfig
+KexAlgorithms ^mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com
+```
+
+The `^` moves those algorithms to the front of OpenSSH's default list. The remaining defaults are available to older servers. To update an earlier installation, run `git pull --ff-only` and then `./macos-ssh-pq.sh --apply`.
 
 ## Verify a connection
 
@@ -24,6 +32,14 @@ Replace `my-server` with an SSH host or alias whose host key you already trust. 
 ```
 
 A result such as `SSH my-server negotiated hybrid mlkem768x25519-sha256.` confirms hybrid key exchange for that connection. Use `--check` to inspect the generic client preference offline, or `--check-sshd` to inspect the local SSH server's configured algorithms. A failed check returns a nonzero exit status.
+
+To see OpenSSH's own negotiation message, replace `yourserver` with your SSH destination.
+
+```sh
+ssh -v yourserver true 2>&1 | grep "kex: algorithm"
+```
+
+If SSH reuses an existing connection, add `-S none` before the hostname to force a fresh handshake.
 
 ## Check a TLS endpoint
 
