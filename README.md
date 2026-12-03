@@ -1,5 +1,7 @@
 # Post-quantum SSH on macOS
 
+[繁體中文](README.zh-TW.md)
+
 Some Macs offer classical ECDH first even when both ends of an SSH connection support hybrid post-quantum key exchange. This script checks Apple's SSH client and, when needed, adjusts the current user's `~/.ssh/config` to prefer ML-KEM or SNTRUP with X25519. Older servers can still negotiate a classical fallback.
 
 ## Check and apply
